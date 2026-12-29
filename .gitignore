@@ -1,0 +1,6 @@
+sim/build/*
+sim/waves/*
+!sim/build/.gitkeep
+!sim/waves/.gitkeep
+obj_dir/
+*.vcd

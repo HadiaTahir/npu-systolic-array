@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>4×4 systolic array NPU</title>
+<meta name="claude:search" content="Project page for a 4×4 INT8 systolic array matrix-multiply unit written in SystemVerilog and verified against a C model. Step through the array clock by clock, switch matrices, and read the results, the bring-up bug, limits and build steps. White page with yellow highlights. Also: NPU, matrix multiplier, hardware accelerator demo, RTL portfolio page.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#f2f4f6);--mute:light-dark(#4d5966,#a9b4bf);--line:light-dark(#d5dbe1,#36404a);--soft:light-dark(#f1f3f5,#1a2027);--hot:#ffd84a;--a:light-dark(#0b57c2,#82b4ff);--b:light-dark(#b3204d,#ff94b3)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(32px,5vw,68px) max(16px,calc((100vw - 1160px)/2))}.soft{background:var(--soft)}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 16px;max-width:19ch}h2{font-size:clamp(25px,3vw,34px);line-height:1.15;margin:0 0 14px}h3{font-size:18px;margin:0 0 6px}
+p{max-width:66ch;margin:0 0 14px}a{color:inherit}code,pre{font:14px/1.6 ui-monospace,Consolas,monospace}code{overflow-wrap:anywhere}
+pre{overflow-x:auto;margin:0;padding:16px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+button{font:600 15px Manrope,system-ui,sans-serif;min-height:44px;padding:0 16px;border:1px solid var(--ink);border-radius:6px;background:var(--bg);color:var(--ink);cursor:pointer}
+button[aria-pressed=true],#play{background:var(--ink);color:var(--bg)}:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+.mute{color:var(--mute)}.A{color:var(--a)}.B{color:var(--b)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+nav{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center;padding:12px max(16px,calc((100vw - 1160px)/2));border-bottom:1px solid var(--line)}nav b{margin-right:auto}nav a{padding:8px 0;text-decoration:none}nav a:hover{text-decoration:underline}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,4vw,60px);align-items:start}@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+#grid{display:grid;grid-template-columns:44px repeat(4,minmax(0,1fr));gap:6px}
+#grid>div{display:grid;place-content:center;text-align:center;font-variant-numeric:tabular-nums}
+.pe{height:clamp(66px,9.5vw,92px);border:1px solid var(--line);border-radius:6px;background:var(--bg);transition:background .2s}.pe b{font-size:clamp(17px,2.4vw,25px);line-height:1.2}.pe small{font-size:13px;min-height:20px;white-space:nowrap}
+@media(max-width:600px){.pe{height:82px}.pe small{white-space:normal;line-height:1.25;min-height:32px}#grid{grid-template-columns:40px repeat(4,minmax(0,1fr));gap:4px}#grid .in{font-size:13px}}
+.pe.on{background:var(--hot);border-color:var(--hot);color:#101418}.pe.on .A{color:#0b4aa6}.pe.on .B{color:#9c1540}
+.in{font-weight:700;min-height:34px}
+#bars{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;margin-top:16px}
+#bars button{padding:0;height:84px;border:0;border-radius:4px;background:none;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;font-size:13px}#bars i{display:block;background:var(--line);border-radius:3px 3px 0 0}#bars [aria-pressed=true]{color:var(--ink)}#bars [aria-pressed=true] i{background:var(--hot)}
+.mats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:20px;max-width:440px}.mat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}.mat span{padding:5px 0;border-radius:4px}.mat .now{background:var(--hot);color:#101418;font-weight:700}
+</style>
+<nav><b>4×4 systolic array NPU</b><a href="#design">Design</a><a href="#proof">Results</a><a href="#bug">The bug</a><a href="#build">Build</a></nav>
+<section class="band hero">
+ <div><h1>Sixteen small multipliers, one matrix product</h1>
+ <p>This unit multiplies two 4×4 matrices of signed 8-bit integers. Each cell computes one output: it multiplies the pair passing through, adds the product to its own running sum, and hands the operands on.</p>
+ <p><span class="A"><b>A values</b></span> move right. <span class="B"><b>B values</b></span> move down. Each input lane starts one clock after the last, so matching pairs always meet. Step through it to see how.</p>
+ <div class="mats"><div><b class="A">A</b><div class="mat" id="ma"></div></div><div><b class="B">B</b><div class="mat" id="mb"></div></div></div>
+ <div class="btns" id="sets"></div>
+ </div>
+ <div><div id="grid"></div>
+ <div id="bars" aria-label="Active cells in each cycle"></div>
+ <p id="say" class="mute" aria-live="polite" style="margin:10px 0 0;min-height:3.1em"></p>
+ <div class="btns"><button id="prev">Back</button><button id="next">Next clock</button><button id="play">Play</button></div>
+ </div>
+</section>
+
+<style>
+.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}@media(max-width:760px){.nums{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.nums b{display:table;font-size:clamp(30px,4.4vw,50px);line-height:1.15;margin-bottom:6px}.nums .key{background:var(--hot);color:#101418;padding:0 8px}
+</style>
+<section class="band soft" id="proof"><h2>Every result matches the C model</h2>
+<p>Measured in simulation. The scoreboard sends each operation to a separate C program through DPI-C and compares all 16 outputs.</p>
+<div class="nums" style="margin-top:26px">
+<div><b class="key">33,120</b>outputs compared with the C model, with no mismatches, over 2,070 operations</div>
+<div><b>11</b>clocks from accepting a start to a finished result</div>
+<div><b>12</b>clocks per matrix when operations run back to back</div>
+<div><b>13 of 13</b>bugs planted in the design on purpose were caught by the tests</div>
+</div></section>
+
+<style>
+.parts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px;margin-top:26px}@media(max-width:900px){.parts{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.parts{grid-template-columns:minmax(0,1fr)}}
+.parts div{border-top:3px solid var(--ink);padding-top:12px}.parts p{margin:0 0 8px}
+</style>
+<section class="band" id="design"><h2>Four parts, each tested before the next</h2>
+<div class="parts">
+<div><h3>Processing element</h3><p>Multiplies two INT8 values, adds the INT16 product to an INT32 sum, and forwards both operands one clock later.</p><code>processing_element.sv</code></div>
+<div><h3>4×4 array</h3><p>Sixteen elements wired left to right and top to bottom. The sums never move, so only 8-bit values travel between cells.</p><code>systolic_array_4x4.sv</code></div>
+<div><h3>Controller and top level</h3><p>Captures the operands, clears the sums, staggers the inputs for 10 cycles, then raises <code>done</code>.</p><code>systolic_controller.sv</code>, <code>npu_top.sv</code></div>
+<div><h3>C model and scoreboard</h3><p>Watches the ports, asks the C model for the expected answer on every start, and checks values and latency on every finish.</p><code>reference_model.c</code>, <code>scoreboard.sv</code></div>
+</div></section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px)}@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.wrong{display:grid;grid-template-columns:minmax(0,1fr) minmax(70px,32%) 96px;gap:10px 14px;align-items:center;margin-top:6px}.wrong i{height:22px;background:var(--line);border-radius:3px;overflow:hidden;display:block}.wrong u{display:block;height:100%;background:var(--hot)}
+</style>
+<section class="band soft" id="bug"><h2>The array was right. The simulator was not.</h2>
+<div class="two"><div>
+<p>The first 4×4 run returned 0 where the answer was 9. The array's ports showed the correct inputs, yet the first cell saw zeros. Rewiring the array several ways changed nothing.</p>
+<p>Shrinking the problem found the cause. In Verilator 5.020, if an <code>initial</code> block only ever writes a signal piece by piece, logic that reads that signal is not updated. The single-cell tests had passed because their inputs are written whole.</p>
+<p>The fix is in the testbench: drive the array from a clocked block. The array wiring stayed the same.</p>
+</div><div>
+<h3>Wrong outputs, same 4×4 wiring</h3>
+<div class="wrong">
+<span>Element writes, Verilator 5.020</span><i><u style="width:75%"></u></i><b>12 of 16</b>
+<span>Element writes, Verilator 5.040</span><i></i><b>0 of 16</b>
+<span>Clocked driver, Verilator 5.020</span><i></i><b>0 of 16</b>
+</div>
+<pre style="margin-top:22px">x[i] = value;   // only ever by element
+assign y = x[1]; // y keeps its old value</pre>
+<p class="mute" style="margin-top:10px">Reproduce it with <code>make isolate</code>.</p>
+</div></div></section>
+
+<section class="band"><div class="two">
+<div id="limits"><h2>What this is, and is not</h2>
+<p>It is a small, tested design for learning how matrix hardware works. It has only run in simulation: it has not been synthesized or put on an FPGA, so there are no speed, area or power figures.</p>
+<p>The size is fixed at 4×4, with one operation at a time. There is no bus interface, memory, activation function or requantization. Sums wrap on overflow, though a single 4×4 product cannot overflow 32 bits.</p>
+<p>The staggered start has a cost: the 64 multiplications take 10 cycles, so cells are busy 40% of that time.</p></div>
+<div id="build"><h2>Build and run</h2>
+<p>Needs Ubuntu 24.04 (WSL2 works), Verilator 5.020, GCC and Make.</p>
+<pre id="cmd">sudo apt install verilator g++ make gtkwave
+make test       # every test
+make waves      # waveforms for GTKWave
+make mutation   # plant bugs, check they are caught
+make isolate    # reproduce the simulator bug</pre>
+<div class="btns"><button id="copy">Copy commands</button></div></div>
+</div></section>
+<footer class="band soft" style="padding-block:24px">A project by Hadia Tahir. SystemVerilog, C, DPI-C and Verilator.</footer>
+
+<script>{
+const $=i=>document.getElementById(i),R=[0,1,2,3];
+const fill=v=>R.map(()=>R.map(()=>v)),rnd=()=>R.map(()=>R.map(()=>Math.floor(Math.random()*256)-128));
+const A0=[[1,2,3,4],[5,6,7,8],[-1,2,-3,4],[2,0,1,-2]],B0=[[1,0,2,-1],[2,1,0,3],[0,-2,1,2],[1,1,-1,0]];
+const sets={'Test case':()=>[A0,B0],'Identity':()=>[A0,R.map(i=>R.map(j=>+(i===j)))],'Extremes':()=>[fill(-128),fill(-128)],'Random':()=>[rnd(),rnd()]};
+let set='Test case',[A,B]=sets[set](),t=3,timer=0;
+// State of cell (i,j) in cycle t: the pair it is multiplying, and its sum after this clock.
+function cell(A,B,t,i,j){const k=t-i-j;let s=0;for(let n=0;n<=Math.min(k,3);n++)s+=A[i][n]*B[n][j];return{on:k>=0&&k<4,k,s}}
+const active=t=>R.reduce((n,i)=>n+R.filter(j=>cell(A,B,t,i,j).on).length,0);
+const sg=v=>String(v).replace('-','−');
+function draw(){
+ let h='<div></div>';
+ for(const j of R){const k=t-j;h+=`<div class="in B">${k>=0&&k<4?sg(B[k][j])+' ↓':'·'}</div>`}
+ for(const i of R){const k=t-i;h+=`<div class="in A">${k>=0&&k<4?sg(A[i][k])+' →':'·'}</div>`;
+  for(const j of R){const c=cell(A,B,t,i,j);h+=`<div class="pe${c.on?' on':''}"><b>${sg(c.s)}</b><small>${c.on?`<span class="A">${sg(A[i][c.k])}</span> × <span class="B">${sg(B[c.k][j])}</span>`:t>i+j+3?'done':''}</small></div>`}}
+ $('grid').innerHTML=h;
+ const m=(M,now)=>R.map(i=>R.map(j=>`<span${now(i,j)?' class="now"':''}>${sg(M[i][j])}</span>`).join('')).join('');
+ $('ma').innerHTML=m(A,(i,k)=>t===i+k);$('mb').innerHTML=m(B,(k,j)=>t===k+j);
+ [...$('bars').children].forEach((b,n)=>b.setAttribute('aria-pressed',n===t));
+ const n=active(t);$('say').textContent=`Cycle ${t} of 0 to 9: ${n} of 16 cells ${n===1?'is':'are'} multiplying. `+(t===9?'The last cell finishes, and the grid holds A × B.':'Large numbers are the running sums after this clock.');
+ $('prev').disabled=t===0;$('next').disabled=t===9;
+ [...$('sets').children].forEach(b=>b.setAttribute('aria-pressed',b.textContent===set));
+}
+function stop(){clearInterval(timer);timer=0;$('play').textContent='Play'}
+$('bars').innerHTML=Array.from({length:10},(_,n)=>`<button aria-label="Cycle ${n}, ${active(n)} active cells">${active(n)}<i style="height:${active(n)*4}px"></i>${n}</button>`).join('');
+[...$('bars').children].forEach((b,n)=>b.onclick=()=>{stop();t=n;draw()});
+$('sets').innerHTML=Object.keys(sets).map(s=>`<button>${s}</button>`).join('');
+[...$('sets').children].forEach(b=>b.onclick=()=>{set=b.textContent;[A,B]=sets[set]();draw()});
+$('prev').onclick=()=>{stop();if(t>0)t--;draw()};$('next').onclick=()=>{stop();if(t<9)t++;draw()};
+$('play').onclick=()=>{if(timer)return stop();if(t===9)t=0;draw();$('play').textContent='Pause';timer=setInterval(()=>{t++;draw();if(t>=9)stop()},900)};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('cmd').textContent);$('copy').textContent='Copied'}catch{$('copy').textContent='Select the text to copy'}setTimeout(()=>$('copy').textContent='Copy commands',1800)};
+draw();
+}</script></body></html>
