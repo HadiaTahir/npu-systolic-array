@@ -33,7 +33,7 @@ nav{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center;padding:12px max
 #bars button{padding:0;height:84px;border:0;border-radius:4px;background:none;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;font-size:13px}#bars i{display:block;background:var(--line);border-radius:3px 3px 0 0}#bars [aria-pressed=true]{color:var(--ink)}#bars [aria-pressed=true] i{background:var(--hot)}
 .mats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:20px;max-width:440px}.mat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}.mat span{padding:5px 0;border-radius:4px}.mat .now{background:var(--hot);color:#101418;font-weight:700}
 </style>
-<nav><b>4×4 systolic array NPU</b><a href="#design">Design</a><a href="#proof">Results</a><a href="#bug">The bug</a><a href="#build">Build</a></nav>
+<nav><b>4×4 systolic array NPU</b><a href="#design">Design</a><a href="#proof">Results</a><a href="#bug">The bug</a><a href="#build">Build</a><a href="https://github.com/HadiaTahir/npu-systolic-array">GitHub</a></nav>
 <section class="band hero">
  <div><h1>Sixteen small multipliers, one matrix product</h1>
  <p>This unit multiplies two 4×4 matrices of signed 8-bit integers. Each cell computes one output: it multiplies the pair passing through, adds the product to its own running sum, and hands the operands on.</p>
@@ -101,7 +101,9 @@ assign y = x[1]; // y keeps its old value</pre>
 <p>The staggered start has a cost: the 64 multiplications take 10 cycles, so cells are busy 40% of that time.</p></div>
 <div id="build"><h2>Build and run</h2>
 <p>Needs Ubuntu 24.04 (WSL2 works), Verilator 5.020, GCC and Make.</p>
-<pre id="cmd">sudo apt install verilator g++ make gtkwave
+<pre id="cmd">sudo apt install git verilator g++ make gtkwave
+git clone https://github.com/HadiaTahir/npu-systolic-array.git
+cd npu-systolic-array
 make test       # every test
 make waves      # waveforms for GTKWave
 make mutation   # plant bugs, check they are caught
